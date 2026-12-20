@@ -374,8 +374,11 @@ class Http2Parser {
         readHeaderPayload(streamId, payloadSize);
 
         if (Flags.isEndOfHeaders(flags)) {
-            onHeadersComplete(streamId);
-            headersCurrentStream = -1;
+            try {
+                onHeadersComplete(streamId);
+            } finally {
+                headersCurrentStream = -1;
+            }
         }
     }
 
@@ -452,21 +455,24 @@ class Http2Parser {
                     Http2Error.COMPRESSION_ERROR);
         }
 
-        output.headersEnd(streamId);
+        try {
+            output.headersEnd(streamId);
 
-        if (headersEndStream) {
-            output.receivedEndOfStream(streamId);
+            if (headersEndStream) {
+                output.receivedEndOfStream(streamId);
+            }
+        } finally {
             headersEndStream = false;
-        }
 
-        // Reset size for new request if the buffer was previously expanded
-        if (headerReadBuffer.capacity() > Constants.DEFAULT_HEADER_READ_BUFFER_SIZE) {
-            headerReadBuffer = ByteBuffer.allocate(Constants.DEFAULT_HEADER_READ_BUFFER_SIZE);
-        }
+            // Reset size for new request if the buffer was previously expanded
+            if (headerReadBuffer.capacity() > Constants.DEFAULT_HEADER_READ_BUFFER_SIZE) {
+                headerReadBuffer = ByteBuffer.allocate(Constants.DEFAULT_HEADER_READ_BUFFER_SIZE);
+            }
 
-        // Clear the 'stream has been reset' flag, if set
-        if (streamReset) {
-            streamReset = false;
+            // Clear the 'stream has been reset' flag, if set
+            if (streamReset) {
+                streamReset = false;
+            }
         }
     }
 
@@ -631,7 +637,7 @@ class Http2Parser {
 
         // Header frames
         HeaderEmitter headersStart(int streamId, boolean headersEndStream) throws Http2Exception;
-        void headersEnd(int streamId) throws ConnectionException;
+        void headersEnd(int streamId) throws Http2Exception;
 
         // Priority frames (also headers)
         void reprioritise(int streamId, int parentStreamId, boolean exclusive, int weight)

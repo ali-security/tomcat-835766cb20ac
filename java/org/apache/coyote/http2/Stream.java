@@ -297,6 +297,11 @@ public class Stream extends AbstractStream implements HeaderEmitter {
             } else {
                 coyoteRequest.serverName().setString(value);
             }
+            // Match host name with SNI if required
+            if (!handler.checkSni(coyoteRequest.serverName().getString())) {
+                headerStateErrorMsg = sm.getString("stream.host.sni", getConnectionId(),
+                        getIdentifier(), value, handler.getSniHostName());
+            }
             break;
         }
         case "cookie": {
@@ -339,14 +344,31 @@ public class Stream extends AbstractStream implements HeaderEmitter {
     }
 
 
-    final boolean receivedEndOfHeaders() {
+    final boolean receivedEndOfHeaders() throws StreamException {
         // Cookie headers need to be concatenated into a single header
         // See RFC 7540 8.1.2.5
         // Can only do this once the headers are fully received
         if (cookieHeader != null) {
             coyoteRequest.getMimeHeaders().addValue("cookie").setString(cookieHeader.toString());
         }
-        return headerState == HEADER_STATE_REGULAR || headerState == HEADER_STATE_PSEUDO;
+        boolean request = headerState == HEADER_STATE_REGULAR || headerState == HEADER_STATE_PSEUDO;
+        if (request && coyoteRequest.serverName().isNull()) {
+            // Can only check this once the headers are fully received
+            if (coyoteRequest.getMimeHeaders().getHeader("host") == null) {
+                // Neither :authority nor host
+                throw new StreamException(sm.getString("stream.header.noAuthority",
+                        getConnectionId(), getIdentifier()), Http2Error.PROTOCOL_ERROR,
+                        getIdentifier().intValue());
+            }
+            if (!handler.checkSni(null)) {
+                // No :authority so the request will be processed for the
+                // default host. Match that with SNI if required.
+                throw new StreamException(sm.getString("stream.host.sni", getConnectionId(),
+                        getIdentifier(), null, handler.getSniHostName()),
+                        Http2Error.PROTOCOL_ERROR, getIdentifier().intValue());
+            }
+        }
+        return request;
     }
 
 

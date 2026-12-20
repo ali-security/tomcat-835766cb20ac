@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -192,6 +193,17 @@ public abstract class AbstractEndpoint<S> {
 
     // ----------------------------------------------------------------- Properties
 
+    private boolean strictSni = true;
+
+    public boolean getStrictSni() {
+        return strictSni;
+    }
+
+    public void setStrictSni(boolean strictSni) {
+        this.strictSni = strictSni;
+    }
+
+
     private String defaultSSLHostConfigName = SSLHostConfig.DEFAULT_SSL_HOST_NAME;
     public String getDefaultSSLHostConfigName() {
         return defaultSSLHostConfigName;
@@ -270,6 +282,68 @@ public abstract class AbstractEndpoint<S> {
             throw new IllegalStateException();
         }
         return result;
+    }
+
+
+    /**
+     * Check if two host names share the same SSLHostConfig.
+     *
+     * @param sniHostName the host name from SNI, null if SNI is not in use
+     * @param protocolHostName the host name from the protocol
+     * @return true if SNI is not checked, if the SNI host name matches the protocol host name,
+     *    if both host names use the same SSLHostConfig configuration, if there is no SNI and the
+     *    protocol host name uses the default SSLHostConfig configuration, and false otherwise
+     */
+    public boolean checkSni(String sniHostName, String protocolHostName) {
+        if (protocolHostName != null && protocolHostName.endsWith(".")) {
+            protocolHostName = protocolHostName.substring(0, protocolHostName.length() - 1);
+        }
+        /*
+         * SSLHostConfig names and the SNI host name are not converted to lower
+         * case in this version, so the TLS handshake selected its
+         * SSLHostConfig with a case sensitive lookup of the SNI host name.
+         * Host name matching for requests is case insensitive, so compare
+         * the configuration actually used for the handshake with the
+         * configuration selected by a case insensitive lookup of the
+         * protocol host name.
+         */
+        return (!strictSni || !isSSLEnabled()
+                || getSSLHostConfig(sniHostName) == getSSLHostConfigIgnoreCase(protocolHostName));
+    }
+
+
+    private SSLHostConfig getSSLHostConfigIgnoreCase(String hostName) {
+        if (hostName != null) {
+            // First choice - direct match
+            SSLHostConfig result = findSSLHostConfigIgnoreCase(hostName);
+            if (result != null) {
+                return result;
+            }
+            // Second choice, wildcard match
+            int indexOfDot = hostName.indexOf('.');
+            if (indexOfDot > -1) {
+                result = findSSLHostConfigIgnoreCase("*" + hostName.substring(indexOfDot));
+                if (result != null) {
+                    return result;
+                }
+            }
+        }
+        // Fall-back. Use the default
+        return getSSLHostConfig(null);
+    }
+
+
+    private SSLHostConfig findSSLHostConfigIgnoreCase(String name) {
+        SSLHostConfig result = sslHostConfigs.get(name);
+        if (result != null) {
+            return result;
+        }
+        for (Map.Entry<String,SSLHostConfig> entry : sslHostConfigs.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(name)) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
 
