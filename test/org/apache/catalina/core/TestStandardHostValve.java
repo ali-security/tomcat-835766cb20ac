@@ -130,6 +130,50 @@ public class TestStandardHostValve extends TomcatBaseTest {
         Assert.assertTrue(result.contains("Visit requestDestroyed"));
     }
 
+    @Test
+    public void testSRLReceivesRequestFacade() throws Exception {
+        // Set up a container
+        Tomcat tomcat = getTomcatInstance();
+
+        // No file system docBase required
+        Context ctx = tomcat.addContext("", null);
+
+        Tomcat.addServlet(ctx, "report", new ReportServlet());
+        ctx.addServletMappingDecoded("/report/*", "report");
+
+        final List<String> result = new ArrayList<>();
+
+        // Add the request listener
+        ServletRequestListener servletRequestListener = new ServletRequestListener() {
+
+            @Override
+            public void requestDestroyed(ServletRequestEvent sre) {
+                result.add("destroyed:" + sre.getServletRequest().getClass().getName());
+            }
+
+            @Override
+            public void requestInitialized(ServletRequestEvent sre) {
+                result.add("initialized:" + sre.getServletRequest().getClass().getName());
+            }
+
+        };
+        ((StandardContext) ctx).addApplicationEventListener(servletRequestListener);
+
+        tomcat.start();
+
+        ByteChunk bc = new ByteChunk();
+        int rc = getUrl("http://localhost:" + getPort() + "/report/foo", bc, null);
+
+        Assert.assertEquals(200, rc);
+        String facade = org.apache.catalina.connector.RequestFacade.class.getName();
+        Assert.assertTrue(result.toString(), result.contains("initialized:" + facade));
+        Assert.assertTrue(result.toString(), result.contains("destroyed:" + facade));
+        for (String entry : result) {
+            Assert.assertFalse(entry,
+                    entry.endsWith(":" + org.apache.catalina.connector.Request.class.getName()));
+        }
+    }
+
     private void doTestErrorPageHandling(int error, String report)
             throws Exception {
 
