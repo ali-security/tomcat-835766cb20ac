@@ -563,6 +563,40 @@ public class TestUtf8 {
     }
 
 
+    @Test
+    public void testSupplementaryCharacterOverflow() {
+        // 'a' followed by U+1F600 (4-byte UTF-8 sequence)
+        byte[] input = new byte[] { 0x61, (byte) 0xF0, (byte) 0x9F,
+                (byte) 0x98, (byte) 0x80 };
+        CharsetDecoder decoder = new Utf8Decoder();
+        decoder.onMalformedInput(CodingErrorAction.REPORT);
+        decoder.onUnmappableCharacter(CodingErrorAction.REPORT);
+
+        ByteBuffer bb = ByteBuffer.wrap(input);
+        CharBuffer cb = CharBuffer.allocate(2);
+
+        // Only one char of space remains after 'a' so the surrogate pair
+        // does not fit. Positions must reflect the progress made so far.
+        CoderResult cr = decoder.decode(bb, cb, true);
+        Assert.assertTrue(cr.isOverflow());
+        Assert.assertEquals(1, bb.position());
+        Assert.assertEquals(1, cb.position());
+
+        // Drain the output and continue - decoding must complete
+        cb.flip();
+        StringBuilder sb = new StringBuilder();
+        sb.append(cb);
+        cb.clear();
+        cr = decoder.decode(bb, cb, true);
+        Assert.assertTrue(cr.isUnderflow());
+        Assert.assertEquals(input.length, bb.position());
+        cb.flip();
+        sb.append(cb);
+        Assert.assertEquals("a" + new String(Character.toChars(0x1F600)),
+                sb.toString());
+    }
+
+
     private void doTest(CharsetDecoder decoder, Utf8TestCase testCase,
             int flags) {
 
