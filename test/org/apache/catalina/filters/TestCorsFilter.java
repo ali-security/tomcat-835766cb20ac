@@ -57,6 +57,9 @@ public class TestCorsFilter {
         Assert.assertTrue(response.getHeader(
                 CorsFilter.RESPONSE_HEADER_ACCESS_CONTROL_ALLOW_ORIGIN).equals(
                 "https://www.apache.org"));
+        // CVE-2017-7674: the response depends on the Origin header
+        Assert.assertEquals(CorsFilter.REQUEST_HEADER_ORIGIN,
+                response.getHeader(CorsFilter.REQUEST_HEADER_VARY));
         Assert.assertTrue(((Boolean) request.getAttribute(
                 CorsFilter.HTTP_REQUEST_ATTRIBUTE_IS_CORS_REQUEST)).booleanValue());
         Assert.assertTrue(request.getAttribute(
