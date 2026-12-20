@@ -241,7 +241,12 @@ public class TestHttp2QueuedStreams extends Http2TestBase {
 
         // The streams that had not started are released. The work queued for the started stream is not.
         waitForNoQueuedStreamStarts();
-        waitForQueuedStreams(1);
+        /*
+         * close() resets the streams which ends the blocked requests (the reset wakes them and they then hit the
+         * write timeout) and frees execution slots so the work queued for the started stream may already have been
+         * dispatched. Anything still queued must be that work.
+         */
+        assertOnlyStreamQueued(3);
 
         // Closing the connection does not reset the active streams in this version so release the blocked requests
         releaseBlockedRequests(5);
@@ -439,6 +444,22 @@ public class TestHttp2QueuedStreams extends Http2TestBase {
             Thread.sleep(50);
         }
         Assert.assertEquals("queued stream starts", 0, waiting);
+    }
+
+
+    private void assertOnlyStreamQueued(int streamId) throws Exception {
+        Field queueField = Http2UpgradeHandler.class.getDeclaredField("queuedRunnable");
+        queueField.setAccessible(true);
+        Field indexField = Http2UpgradeHandler.class.getDeclaredField("queuedRunnableByStream");
+        indexField.setAccessible(true);
+
+        for (Object streamRunnable : (Queue<?>) queueField.get(handler)) {
+            Assert.assertEquals("queued stream", Integer.valueOf(streamId),
+                    ((StreamRunnable) streamRunnable).getProcessor().getStream().getIdentifier());
+        }
+        for (Object id : ((Map<?,?>) indexField.get(handler)).keySet()) {
+            Assert.assertEquals("queued stream", Integer.valueOf(streamId), id);
+        }
     }
 
 
